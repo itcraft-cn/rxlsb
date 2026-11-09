@@ -185,7 +185,7 @@ rxlsb已通过WPS Office和Microsoft Excel完整验证：
 
 ## 许可证
 
-MIT License
+Apache License 2.0，详见 [LICENSE](LICENSE)。
 
 ## 贡献指南
 
