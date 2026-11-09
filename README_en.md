@@ -10,6 +10,18 @@ This library has a fixed starting point: **high-performance data output (writing
 
 Viewed from this narrow, output-oriented angle, XLSX is simply not needed — XLSB is more than capable.
 
+## Focused Use Cases
+
+This library targets exactly two scenarios and makes no promises beyond them.
+
+**1. Data export.** Write XLSB from in-memory data, or from a database cursor, a file, or a message stream. The shape is many rows, few fixed columns, few styles, with tight time and memory budgets. Relevant capabilities: batch write, streaming write, configurable compression level, row/column limit policy.
+
+**2. Template-based export.** A template with headers, styles, merged cells, and fixed column widths is maintained in Excel or WPS; code only fills data at agreed positions and leaves the rest intact. Relevant capabilities: template reading, coordinate fill, marker fill, streaming fill.
+
+Not covered: formula evaluation, charts, images, conditional formatting, pivot tables, macros/VBA, and server-side interactive editing. They require a formula engine, a drawing model, or a runtime interpreter — a different product from moving data into a file.
+
+The rule of thumb: if the goal is to produce a sheet for people to read, or to continue editing in Excel, this library fits; if the goal is to read and write arbitrary Excel files on the server with every feature preserved, choose a full implementation instead.
+
 ## Features
 
 - **High Performance**: 200K rows/sec write, 2.3M rows/sec read, outperforming Java jxlsb
