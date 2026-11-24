@@ -40,6 +40,14 @@ pub struct XlsbReader {
     styles: StylesRegistry,
     workbook: WorkbookReader,
     sheet_cache: HashMap<usize, Bytes>,
+    page_cursors: HashMap<usize, PageCursor>,
+}
+
+/// 分页游标：记录下一行窗口边界与对应的 sheet 字节偏移。
+#[derive(Clone, Copy)]
+struct PageCursor {
+    next_row: usize,
+    offset: usize,
 }
 
 impl XlsbReader {
@@ -70,6 +78,7 @@ impl XlsbReader {
             styles, 
             workbook,
             sheet_cache: HashMap::new(),
+            page_cursors: HashMap::new(),
         })
     }
     
@@ -119,7 +128,7 @@ impl XlsbReader {
     /// - `row_count`: 读取行数
     ///
     /// ## 性能
-    /// 读取速度约31K行/秒（使用sheet缓存优化）
+    /// 顺序分页时复用游标，不重复扫描已读记录
     ///
     /// ## 返回
     /// 返回二维数组，每个元素是一行的单元格数据
@@ -127,10 +136,21 @@ impl XlsbReader {
         if sheet_idx >= self.workbook.sheet_count() {
             return Err(XlsbError::InvalidSheetIndex(sheet_idx));
         }
-        
+
         let sheet_data = self.get_cached_sheet(sheet_idx)?;
-        let mut sheet_reader = SheetReader::new(sheet_data, self.sst.as_ref());
-        sheet_reader.read_rows(start_row, row_count)
+        // 仅向后续读；回退时从头开始
+        let offset = match self.page_cursors.get(&sheet_idx) {
+            Some(cursor) if cursor.next_row <= start_row => cursor.offset,
+            _ => 0,
+        };
+
+        let mut sheet_reader = SheetReader::new_at(sheet_data, offset, self.sst.as_ref());
+        let (rows, next_offset) = sheet_reader.read_rows_at(start_row, row_count)?;
+        self.page_cursors.insert(sheet_idx, PageCursor {
+            next_row: start_row + row_count,
+            offset: next_offset,
+        });
+        Ok(rows)
     }
 }
 

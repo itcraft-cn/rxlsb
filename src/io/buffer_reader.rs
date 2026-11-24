@@ -178,6 +178,8 @@ impl BufferReader {
     
     #[allow(dead_code)]
     pub fn position(&self) -> usize { self.position }
+    /// 将读取位置移动到指定字节偏移（用于分页续读）。
+    pub fn set_position(&mut self, position: usize) { self.position = position.min(self.buffer.len()); }
     #[allow(dead_code)]
     pub fn remaining(&self) -> usize { self.buffer.len() - self.position }
     pub fn has_remaining(&self) -> bool { self.position < self.buffer.len() }
