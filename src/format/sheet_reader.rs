@@ -120,8 +120,8 @@ impl<'a> SheetReader<'a> {
     /// 因此顺序分页不会重复扫描已读记录。
     pub fn read_rows_at(&mut self, start_row: usize, row_count: usize) -> Result<(Vec<Vec<CellData>>, usize)> {
         let end_row = start_row + row_count;
-        let mut result: Vec<Vec<CellData>> = vec![];
-        let mut cells: Vec<CellData> = vec![];
+        let mut result: Vec<Vec<CellData>> = Vec::with_capacity(row_count.min(4096));
+        let mut cells: Vec<CellData> = Vec::with_capacity(16);
         let mut in_range = false;
         
         while self.reader.has_remaining() {
@@ -144,7 +144,7 @@ impl<'a> SheetReader<'a> {
                     
                     if in_range && !cells.is_empty() {
                         result.push(cells);
-                        cells = Vec::new();
+                        cells = Vec::with_capacity(16);
                     }
                     
                     if row_idx >= end_row {

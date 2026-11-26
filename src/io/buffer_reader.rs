@@ -166,15 +166,35 @@ impl BufferReader {
         }
 
         let src = &self.buffer[self.position..end];
-        let mut units: Vec<u16> = Vec::with_capacity(char_count);
+        let mut out = String::with_capacity(char_count);
         let mut i = 0;
         while i < byte_len {
-            units.push(u16::from_le_bytes([src[i], src[i + 1]]));
+            let unit = u16::from_le_bytes([src[i], src[i + 1]]);
             i += 2;
+            if unit < 0x80 {
+                // ASCII 快路径：直接按单字节 UTF-8 追加
+                out.push(unit as u8 as char);
+            } else if (0xD800..=0xDBFF).contains(&unit) {
+                if i + 2 > byte_len {
+                    return Err(XlsbError::InvalidUtf16);
+                }
+                let low = u16::from_le_bytes([src[i], src[i + 1]]);
+                if !(0xDC00..=0xDFFF).contains(&low) {
+                    return Err(XlsbError::InvalidUtf16);
+                }
+                i += 2;
+                let code = 0x10000
+                    + (((unit as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                out.push(char::from_u32(code).ok_or(XlsbError::InvalidUtf16)?);
+            } else if (0xDC00..=0xDFFF).contains(&unit) {
+                return Err(XlsbError::InvalidUtf16);
+            } else {
+                out.push(char::from_u32(unit as u32).ok_or(XlsbError::InvalidUtf16)?);
+            }
         }
         self.position = end;
 
-        String::from_utf16(&units).map_err(|_| XlsbError::InvalidUtf16)
+        Ok(out)
     }
     
     #[allow(dead_code)]
@@ -186,4 +206,39 @@ impl BufferReader {
     pub fn has_remaining(&self) -> bool { self.position < self.buffer.len() }
     #[allow(dead_code)]
     pub fn len(&self) -> usize { self.buffer.len() }
+}
+#[cfg(test)]
+mod utf16_tests {
+    use super::*;
+
+    fn reader_for(text: &str) -> BufferReader {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut bytes = Vec::with_capacity(units.len() * 2);
+        for u in units {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        BufferReader::new(Bytes::from(bytes))
+    }
+
+    #[test]
+    fn decodes_ascii_and_surrogate_pair() {
+        let mut reader = reader_for("A😀B");
+        let value = reader.read_utf16_le_string(4).unwrap();
+        assert_eq!(value, "A😀B");
+        assert_eq!(reader.position(), reader.len());
+    }
+
+    #[test]
+    fn rejects_lone_high_surrogate() {
+        let bytes = vec![0x00, 0xD8];
+        let mut reader = BufferReader::new(Bytes::from(bytes));
+        assert!(reader.read_utf16_le_string(1).is_err());
+    }
+
+    #[test]
+    fn rejects_lone_low_surrogate() {
+        let bytes = vec![0x00, 0xDC];
+        let mut reader = BufferReader::new(Bytes::from(bytes));
+        assert!(reader.read_utf16_le_string(1).is_err());
+    }
 }
