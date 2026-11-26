@@ -9,6 +9,8 @@
 
 rxlsb is a pure Rust XLSB (Excel binary) reader/writer library. Its fixed starting point is high-performance data output (writing); reading was initially meant only for consuming templates, and high-performance reading followed naturally once reading was complete. Built on a zero-copy `Bytes` architecture, it outperforms the Java jxlsb across the board.
 
+> **Threading model (important)**: this is a **single-threaded library** with no internal locks or thread pool. `XlsbWriter` / `XlsbReader` read/write methods require `&mut self`; use one instance per thread and write to separate files for parallelism. All performance numbers are **single-threaded** measurements.
+
 ## 2. Requirements
 
 | Item | Requirement |

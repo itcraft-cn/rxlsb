@@ -4,6 +4,8 @@
 
 A pure Rust implementation for reading and writing Excel XLSB (Binary) files with exceptional performance.
 
+> **Threading model (important)**: this is a **single-threaded library** with no internal locks or thread pool. `XlsbWriter` / `XlsbReader` read/write methods require `&mut self`; use one instance per thread and write to separate files for parallelism. All performance numbers are **single-threaded** measurements.
+
 ## Design Positioning
 
 This library has a fixed starting point: **high-performance data output (writing)**. Reading was originally meant only for consuming templates. But once reading was in place, high-performance reading became a natural extension of the same core.
