@@ -1,6 +1,6 @@
 use crate::io::BufferReader;
 use crate::format::RecordType;
-use crate::error::Result;
+use crate::error::{Result, XlsbError};
 use bytes::Bytes;
 
 #[derive(Debug, Clone)]
@@ -36,6 +36,20 @@ pub struct SheetParser {
 }
 
 impl SheetParser {
+    /// 跳过记录尾部，`size` 是记录声明长度，`consumed` 是已读取的固定字段长度。
+    ///
+    /// 使用 `checked_sub` 避免畸形输入（例如 `size = 0/1`）在 debug 下 panic、
+    /// 或在 release 下回绕成巨大值后继续 `skip`。
+    fn skip_record_tail(reader: &mut BufferReader, size: u32, consumed: u32) -> Result<()> {
+        let tail = size.checked_sub(consumed).ok_or_else(|| {
+            XlsbError::InvalidFormat(format!(
+                "record size {} is smaller than minimum {} bytes",
+                size, consumed
+            ))
+        })?;
+        reader.skip(tail as usize)
+    }
+
     pub fn parse(data: &[u8], sst_strings: &[&str]) -> Self {
         let result = Self::parse_with_reader(Bytes::copy_from_slice(data), sst_strings);
         result.unwrap_or_else(|_| Self {
@@ -63,13 +77,13 @@ impl SheetParser {
                 Some(RecordType::BrtRowHdr) => {
                     let row = reader.read_u32_le()?;
                     max_row = max_row.max(row);
-                    reader.skip(size as usize - 4)?;
+                    Self::skip_record_tail(&mut reader, size, 4)?;
                 }
                 
                 Some(RecordType::BrtCellBlank) => {
                     let col = reader.read_u32_le()?;
                     let _style_index = reader.read_u32_le()?;
-                    reader.skip(size as usize - 8)?;
+                    Self::skip_record_tail(&mut reader, size, 8)?;
                     
                     max_col = max_col.max(col);
                 }
@@ -108,7 +122,7 @@ impl SheetParser {
                     let col = reader.read_u32_le()?;
                     let style_index = reader.read_u32_le()?;
                     let bool_value = reader.read_u8()?;
-                    reader.skip(size as usize - 9)?;
+                    Self::skip_record_tail(&mut reader, size, 9)?;
                     
                     max_col = max_col.max(col);
                     cells.push(CellInfo {
@@ -123,7 +137,7 @@ impl SheetParser {
                     let col = reader.read_u32_le()?;
                     let style_index = reader.read_u32_le()?;
                     let sst_index = reader.read_u32_le()?;
-                    reader.skip(size as usize - 12)?;
+                    Self::skip_record_tail(&mut reader, size, 12)?;
                     
                     max_col = max_col.max(col);
                     
@@ -145,12 +159,9 @@ impl SheetParser {
                     
                     reader.skip(1)?;
                     let char_count = reader.read_u32_le()? as usize;
-                    let mut chars = Vec::with_capacity(char_count);
-                    for _ in 0..char_count {
-                        chars.push(reader.read_u16_le()?);
-                    }
-                    
-                    let text = String::from_utf16(&chars).unwrap_or_default();
+                    // 复用安全路径：先 checked_mul + 边界校验，再分配。
+                    // 畸形 char_count（如 0xFFFFFFFF）会返回 BufferOverflow，而不是尝试巨额分配。
+                    let text = reader.read_utf16_le_string(char_count)?;
                     
                     max_col = max_col.max(col);
                     cells.push(CellInfo {
@@ -235,5 +246,83 @@ impl SheetParser {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::BufferWriter;
+
+    fn record(record_type: RecordType, size: u32, payload: &[u8]) -> Bytes {
+        let mut writer = BufferWriter::new(64);
+        writer.write_varint(record_type.to_u32());
+        writer.write_varsize(size);
+        writer.write_bytes(payload);
+        writer.freeze()
+    }
+
+    #[test]
+    fn row_hdr_size_zero_returns_error() {
+        // 声明 size=0，但负载仍提供 4 字节行号，用于触发 checked_sub。
+        let data = record(RecordType::BrtRowHdr, 0, &[0, 0, 0, 0]);
+        let err = SheetParser::parse_with_reader(data, &[])
+            .err()
+            .expect("expected parse error");
+        assert!(matches!(err, XlsbError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn row_hdr_size_one_returns_error() {
+        let data = record(RecordType::BrtRowHdr, 1, &[0, 0, 0, 0]);
+        let err = SheetParser::parse_with_reader(data, &[])
+            .err()
+            .expect("expected parse error");
+        assert!(matches!(err, XlsbError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn cell_bool_too_short_returns_error() {
+        let data = record(RecordType::BrtCellBool, 8, &[0; 9]);
+        let err = SheetParser::parse_with_reader(data, &[])
+            .err()
+            .expect("expected parse error");
+        assert!(matches!(err, XlsbError::InvalidFormat(_)));
+    }
+
+    #[test]
+    fn cell_st_huge_char_count_returns_error() {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&0u32.to_le_bytes()); // col
+        payload.extend_from_slice(&0u32.to_le_bytes()); // style
+        payload.push(0); // flag（与现有解析路径保持一致）
+        payload.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // char_count
+        let data = record(RecordType::BrtCellSt, payload.len() as u32, &payload);
+
+        let err = SheetParser::parse_with_reader(data, &[])
+            .err()
+            .expect("expected parse error");
+        assert!(matches!(err, XlsbError::BufferOverflow { .. }));
+    }
+
+    #[test]
+    fn cell_st_valid_text_is_read() {
+        let text = "ab";
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&1u32.to_le_bytes()); // col
+        payload.extend_from_slice(&0u32.to_le_bytes()); // style
+        payload.push(0);
+        payload.extend_from_slice(&(text.encode_utf16().count() as u32).to_le_bytes());
+        for unit in text.encode_utf16() {
+            payload.extend_from_slice(&unit.to_le_bytes());
+        }
+        let data = record(RecordType::BrtCellSt, payload.len() as u32, &payload);
+
+        let parser = SheetParser::parse_with_reader(data, &[]).unwrap();
+        assert_eq!(parser.cells.len(), 1);
+        match &parser.cells[0].value {
+            CellValue::Text(value) => assert_eq!(value, text),
+            other => panic!("unexpected value: {:?}", other),
+        }
     }
 }

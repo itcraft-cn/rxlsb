@@ -23,6 +23,7 @@ impl BufferReader {
         Ok(b)
     }
     
+    #[allow(dead_code)]
     pub fn read_u16_le(&mut self) -> Result<u16> {
         if self.position + 2 > self.buffer.len() {
             return Err(XlsbError::BufferOverflow {

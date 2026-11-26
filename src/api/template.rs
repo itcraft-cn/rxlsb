@@ -91,9 +91,20 @@ impl TemplateFiller {
     }
     
     fn load_entry(archive: &mut ZipArchive<File>, name: &str) -> Result<Vec<u8>> {
+        use std::io::Read;
+
         let mut file = archive.by_name(name)?;
+        let limit = crate::container::DEFAULT_MAX_ENTRY_BYTES;
+        let mut limited = (&mut file).take(limit.saturating_add(1));
         let mut data = Vec::new();
-        std::io::Read::read_to_end(&mut file, &mut data)?;
+        limited.read_to_end(&mut data)?;
+        if data.len() as u64 > limit {
+            return Err(XlsbError::LimitExceeded {
+                dimension: "zip entry uncompressed bytes",
+                requested: data.len(),
+                limit: usize::try_from(limit).unwrap_or(usize::MAX),
+            });
+        }
         Ok(data)
 }
 
@@ -123,7 +134,12 @@ impl TemplateFiller {
         if sheet_index >= self.sheets.len() {
             return Err(XlsbError::InvalidArgument("sheet_index out of range"));
         }
-        
+
+        // 0 行/0 列填充没有语义，直接作为无操作成功返回，避免后续维度计算出下溢。
+        if row_count == 0 || col_count == 0 {
+            return Ok(());
+        }
+
         let mut data = Vec::with_capacity(row_count as usize);
         for r in 0..row_count {
             let mut row_data = Vec::with_capacity(col_count as usize);
@@ -278,11 +294,13 @@ impl TemplateFiller {
         Self::write_ws_prop(&mut writer);
         
         let requested_rows = parser.max_row.max(
-            fill.map(|f| f.start_row + f.row_count - 1).unwrap_or(0)
-        ) as usize + 1;
+            fill.map(|f| Self::fill_end_row(f.start_row, f.row_count)).unwrap_or(0)
+        ) as usize;
+        let requested_rows = requested_rows.saturating_add(1);
         let requested_cols = parser.max_col.max(
-            fill.map(|f| f.start_col + f.col_count - 1).unwrap_or(0)
-        ) as usize + 1;
+            fill.map(|f| Self::fill_end_col(f.start_col, f.col_count)).unwrap_or(0)
+        ) as usize;
+        let requested_cols = requested_cols.saturating_add(1);
 
         // 底层维度限制：与批量/流式写入使用同一策略（模板填充也受控）。
         let limits = crate::limits::SheetLimits::begin(requested_cols)?;
@@ -297,13 +315,15 @@ impl TemplateFiller {
         writer.write_varsize(0);
         
         for row in 0..=max_row {
-            Self::write_row_hdr(&mut writer, row, max_col + 1);
+            Self::write_row_hdr(&mut writer, row, max_col.saturating_add(1));
             
             if let Some(f) = fill {
-                if row >= f.start_row && row < f.start_row + f.row_count {
+                if row >= f.start_row && row < f.start_row.saturating_add(f.row_count) {
                     for cell in &parser.cells {
                         if cell.row == row && cell.col <= max_col {
-                            if cell.col < f.start_col || cell.col >= f.start_col + f.col_count {
+                            if cell.col < f.start_col
+                                || cell.col >= f.start_col.saturating_add(f.col_count)
+                            {
                                 Self::write_template_cell(&mut writer, &cell, &mut self.sst);
                             }
                         }
@@ -311,7 +331,7 @@ impl TemplateFiller {
                     
                     let data_row = (row - f.start_row) as usize;
                     if f.start_col <= max_col {
-                        let last = (f.start_col + f.col_count - 1).min(max_col);
+                        let last = Self::fill_end_col(f.start_col, f.col_count).min(max_col);
                         for col in f.start_col..=last {
                             let data_col = (col - f.start_col) as usize;
                             if data_row < f.data.len() && data_col < f.data[data_row].len() {
@@ -400,8 +420,18 @@ impl TemplateFiller {
         ]);
     }
     
+    /// 填充区域的最后一行（`start + count - 1`），全部使用饱和运算。
+    fn fill_end_row(start_row: u32, row_count: u32) -> u32 {
+        start_row.saturating_add(row_count).saturating_sub(1)
+    }
+
+    /// 填充区域的最后一列（`start + count - 1`），全部使用饱和运算。
+    fn fill_end_col(start_col: u32, col_count: u32) -> u32 {
+        start_col.saturating_add(col_count).saturating_sub(1)
+    }
+
     fn write_row_hdr(writer: &mut BufferWriter, row: u32, col_count: u32) {
-        let num_spans = if col_count > 0 { (col_count - 1) / 1024 + 1 } else { 1 };
+        let num_spans = if col_count > 0 { (col_count.saturating_sub(1)) / 1024 + 1 } else { 1 };
         let record_size = 17 + num_spans * 8;
         
         writer.write_varint(crate::format::RecordType::BrtRowHdr.to_u32());
@@ -413,8 +443,8 @@ impl TemplateFiller {
         writer.write_u32_le(num_spans);
         
         for seg in 0..num_spans {
-            let mic = seg * 1024;
-            let mac = std::cmp::min(mic + 1023, col_count - 1);
+            let mic = seg.saturating_mul(1024);
+            let mac = std::cmp::min(mic.saturating_add(1023), col_count.saturating_sub(1));
             writer.write_u32_le(mic);
             writer.write_u32_le(mac);
         }
