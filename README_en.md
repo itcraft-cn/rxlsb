@@ -32,7 +32,8 @@ The rule of thumb: if the goal is to produce a sheet for people to read, or to c
 - **Number Formats**: Percentage, currency, thousand separator, date, time, negative red
 - **Custom Formats**: Flexible custom number format support
 - **Row/Column Limit Policy**: 16384 columns × 1048576 rows, `Error` or `Cut`
-- **Configurable Compression**: ZIP level 0-9, default 1 (speed first)
+- **Configurable Compression**: ZIP level 0-9, default 6 (balanced)
+- **Pluggable Compression Backend**: `zlib-ng` by default (C backend, speed first); pure-Rust builds can disable default features and use `miniz_oxide`
 
 ## Performance Comparison
 
@@ -142,7 +143,19 @@ pub enum CellData {
 - `write_batch`: Batch write entire sheet, suitable for small-medium data
 - `start_sheet / write_rows / end_sheet`: Stream write, suitable for large data
 - `set_overflow / OverflowBehavior`: Global row/column overflow policy (`Error` / `Cut`), snapshotted per write
-- `XlsbWriterBuilder::compression_level`: ZIP compression level 0-9, default 1
+- `XlsbWriterBuilder::compression_level`: ZIP compression level 0-9, default 6
+
+### Compression Backend
+
+- **Default `zlib-ng`**: uses the C zlib-ng backend for higher compression throughput, at the cost of `flate2`/zlib-ng dependencies and a C toolchain. At level 6 the output size is essentially the same as `miniz_oxide`, while throughput is about 2.7x faster.
+- **Pure Rust `miniz_oxide`**: disable default features for a zero-C-dependency build with simpler cross-compilation, at the cost of slower compression:
+
+```toml
+[dependencies]
+rxlsb = { version = "0.5", default-features = false }
+```
+
+- Recommendation: use the default `zlib-ng` on servers/desktops where speed matters; use `miniz_oxide` for WASM, cross-compilation, or a strictly pure-Rust dependency tree.
 
 ### Read API
 

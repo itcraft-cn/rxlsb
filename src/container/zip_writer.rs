@@ -8,7 +8,7 @@ use zip::{CompressionMethod, ZipWriter, write::FileOptions};
 use crate::error::Result;
 
 /// 默认压缩级别（速度优先）。
-pub const DEFAULT_COMPRESSION_LEVEL: i32 = 1;
+pub const DEFAULT_COMPRESSION_LEVEL: i32 = 6;
 
 /// 输出缓冲区大小，减少底层文件的小块 write 系统调用。
 const OUTPUT_BUFFER_SIZE: usize = 256 * 1024;

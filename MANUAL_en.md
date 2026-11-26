@@ -92,6 +92,8 @@ let cell = CellData::number_with_format(123.45, "#,##0.00"); // custom
 
 ### 4.4 Row/Column Limits and Compression
 
+> The default compression backend is `zlib-ng` (C backend). Use `default-features = false` for a pure-Rust `miniz_oxide` build; at level 6 the output size is close, while zlib-ng is about 2.7x faster.
+
 ```rust
 use rxlsb::{set_overflow, OverflowBehavior, XlsbWriter};
 
@@ -100,7 +102,7 @@ set_overflow(OverflowBehavior::Cut, OverflowBehavior::Error);
 
 let mut writer = XlsbWriter::builder()
     .path("output.xlsb")
-    .compression_level(6)   // 0=store, 1-9=deflate; default 1
+    .compression_level(6)   // 0=store, 1-9=deflate; default 6
     .build()?;
 ```
 

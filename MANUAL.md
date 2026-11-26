@@ -92,6 +92,8 @@ let cell = CellData::number_with_format(123.45, "#,##0.00"); // 自定义
 
 ### 4.4 行列上限与压缩级别
 
+> 压缩后端默认使用 `zlib-ng`（C 后端）。纯 Rust 依赖可用 `default-features = false` 切回 `miniz_oxide`；级别 6 下二者体积接近，zlib-ng 约快 2.7 倍。
+
 ```rust
 use rxlsb::{set_overflow, OverflowBehavior, XlsbWriter};
 
@@ -100,7 +102,7 @@ set_overflow(OverflowBehavior::Cut, OverflowBehavior::Error);
 
 let mut writer = XlsbWriter::builder()
     .path("output.xlsb")
-    .compression_level(6)   // 0=store，1-9=deflate；默认 1
+    .compression_level(6)   // 0=store，1-9=deflate；默认 6
     .build()?;
 ```
 

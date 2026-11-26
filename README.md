@@ -32,7 +32,8 @@
 - **数字格式**: 百分比、货币、千分位、日期、时间、负数标红
 - **自定义格式**: 灵活的自定义数字格式支持
 - **行列上限策略**: 16384 列 × 1048576 行，`Error` / `Cut` 可选
-- **压缩级别可调**: ZIP 压缩 0-9，默认 1（速度优先）
+- **压缩级别可调**: ZIP 压缩 0-9，默认 6（体积与速度均衡）
+- **压缩后端可选**: 默认 `zlib-ng`（C 后端，速度优先）；纯 Rust 场景可关闭默认特性改用 `miniz_oxide`
 
 ## 性能对比
 
@@ -142,7 +143,19 @@ pub enum CellData {
 - `write_batch`: 批量写入整个sheet，适合中小数据量
 - `start_sheet / write_rows / end_sheet`: 流式写入，适合大数据量
 - `set_overflow / OverflowBehavior`: 全局行列溢出策略（`Error` 报错 / `Cut` 截断），每次写入开始时快照
-- `XlsbWriterBuilder::compression_level`: ZIP 压缩级别 0-9，默认 1
+- `XlsbWriterBuilder::compression_level`: ZIP 压缩级别 0-9，默认 6
+
+### 压缩后端
+
+- **默认 `zlib-ng`**：通过 C 版 zlib-ng 获得更高压缩吞吐，代价是引入 `flate2`/zlib-ng 依赖与 C 工具链。级别 6 下体积与 miniz_oxide 基本一致，速度快约 2.7 倍。
+- **纯 Rust `miniz_oxide`**：关闭默认特性即可，零 C 依赖、跨平台更简单，但压缩较慢：
+
+```toml
+[dependencies]
+rxlsb = { version = "0.5", default-features = false }
+```
+
+- 选型建议：服务端/桌面端追求速度用默认 `zlib-ng`；WASM、交叉编译或要求纯 Rust 依赖树时用 `miniz_oxide`。
 
 ### 读取API
 
