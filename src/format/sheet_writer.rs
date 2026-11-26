@@ -502,7 +502,12 @@ impl<'a> SheetWriter<'a> {
         let days = duration.num_days() as f64;
         let seconds = duration.num_seconds() % 86400;
         let fractional_day = seconds as f64 / 86400.0;
-        days + fractional_day
+        let serial = days + fractional_day;
+        if serial >= 1.0 && serial < 61.0 {
+            serial - 1.0
+        } else {
+            serial
+        }
     }
     
     fn timestamp_to_excel_serial(&self, timestamp: i64) -> Result<f64> {

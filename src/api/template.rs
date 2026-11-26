@@ -543,7 +543,12 @@ impl TemplateFiller {
     
     fn excel_date(dt: &DateTime<Utc>) -> f64 {
         let dur = dt.signed_duration_since(*EXCEL_EPOCH);
-        dur.num_days() as f64 + (dur.num_seconds() % 86400) as f64 / 86400.0
+        let serial = dur.num_days() as f64 + (dur.num_seconds() % 86400) as f64 / 86400.0;
+        if serial >= 1.0 && serial < 61.0 {
+            serial - 1.0
+        } else {
+            serial
+        }
     }
     
     fn timestamp_to_excel(timestamp: i64) -> Result<f64> {
