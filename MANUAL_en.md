@@ -16,7 +16,7 @@ rxlsb is a pure Rust XLSB (Excel binary) reader/writer library. Its fixed starti
 | Item | Requirement |
 |------|-------------|
 | Rust | Stable toolchain (edition 2021) |
-| Dependencies | zip, bytes, thiserror, chrono, once_cell |
+| Dependencies | zip, bytes, thiserror, chrono, once_cell; default features additionally pull in flate2 (zlib-ng) |
 
 ## 3. Installation & Build
 
@@ -24,7 +24,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-rxlsb = "0.2"
+rxlsb = "0.5"
 ```
 
 Build and test:
@@ -155,7 +155,7 @@ pub enum CellData {
 
 ## 9. Limitations & Roadmap
 
-- No formula, rich text or chart support yet (v0.5.0 plans formula and advanced styles)
+- No formula, rich text or chart support yet (formula and advanced styles are planned for 0.6.0 and later)
 - Only basic styles for now
 
 ## 10. Further Docs

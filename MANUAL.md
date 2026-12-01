@@ -16,7 +16,7 @@ rxlsb 是纯 Rust 实现的 XLSB（Excel 二进制）读写库。设计出发点
 | 项 | 要求 |
 |----|------|
 | Rust | 稳定版工具链（edition 2021） |
-| 依赖 | zip、bytes、thiserror、chrono、once_cell |
+| 依赖 | zip、bytes、thiserror、chrono、once_cell；默认特性额外引入 flate2（zlib-ng） |
 
 ## 3. 安装与构建
 
@@ -24,7 +24,7 @@ rxlsb 是纯 Rust 实现的 XLSB（Excel 二进制）读写库。设计出发点
 
 ```toml
 [dependencies]
-rxlsb = "0.2"
+rxlsb = "0.5"
 ```
 
 构建与测试：
@@ -155,7 +155,7 @@ pub enum CellData {
 
 ## 9. 限制与计划
 
-- 暂不支持公式、富文本、图表（v0.5.0 计划支持公式与高级样式）
+- 暂不支持公式、富文本、图表（计划在 0.6.0 及之后版本支持公式与高级样式）
 - 当前仅基础样式
 
 ## 10. 更多文档

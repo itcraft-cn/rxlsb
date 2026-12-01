@@ -11,6 +11,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - None yet
 
+## [0.5.0] - 2026-12-01
+
+### Added
+
+- **`zlib-ng` compression backend enabled by default**: `default = ["zlib-ng"]`, using the
+  C zlib-ng implementation for higher compression throughput; use `default-features = false`
+  to return to a pure-Rust `miniz_oxide` dependency tree
+- ZIP entry safety limits on the read path:
+  - New public constant `DEFAULT_MAX_ENTRY_BYTES` (1 GiB) plus
+    `XlsbContainerReader::open_with_limit` / `read_entry_with_limit`
+  - Declared and actual decompressed sizes are both validated, with a `take` guard
+    against zip bombs and forged lengths
+
+### Changed
+
+- **Default compression level raised from 1 to 6** (balanced size/speed); still overridable
+  via `XlsbWriterBuilder::compression_level` / `XlsbWriter::set_compression_level`
+- `[profile.release]` now enables `lto = "thin"` and `codegen-units = 1`
+- Docs: clarified the **single-threaded model** (no internal locks or thread pool; all
+  performance numbers are single-threaded) and documented the two focused use cases
+  (data export and template-based export)
+
+### Fixed
+
+- **Security (review report P0-1..P0-4)**:
+  - P0-1: ZIP entry reads now enforce declared/actual dual limits plus a `take` guard
+    against zip bombs
+  - P0-2: `sheet_parser` record lengths use `checked_sub` consistently; malformed sizes
+    return `InvalidFormat`
+  - P0-3: `BrtCellSt` reuses `read_utf16_le_string` and validates `char_count` before allocating
+  - P0-4: zero-row/zero-column fills become no-ops; all `start + count - 1` use saturating math
+  - Added regression tests for malicious ZIPs, `size = 0/1`, `char_count = 0xFFFFFFFF`,
+    and zero-row fills
+- **Dates**: Excel serials in the 1900-01-01..1900-02-28 range are shifted by one day to
+  match Excel's 1900 leap-year convention (the nonexistent 1900-02-29); fixed in both
+  `SheetWriter` and `TemplateFiller`
+
+### Performance
+
+- String reads now decode UTF-16 **directly**: ASCII single-byte fast path, surrogate-pair
+  validation, and a single `String` allocation instead of a `Vec<u16>` intermediate; lone
+  surrogates are rejected
+- Paginated reads reuse the byte-offset cursor so sequential pages no longer rescan rows
+  already consumed; result and row buffers are pre-allocated
+- Streaming reads reuse the row buffer, cutting per-row allocations
+- Release builds use thin LTO and `codegen-units = 1` for better cross-crate inlining
+
 ## [0.4.0] - 2026-11-09
 
 ### Added
@@ -356,7 +403,7 @@ CellData::time(1714560000)                  // 10:40:00
 
 ## Future Plans
 
-### [0.5.0] - Planned
+### [0.6.0] - Planned
 
 - Formula cell support
 - Rich text cell support
@@ -374,4 +421,4 @@ CellData::time(1714560000)                  // 10:40:00
 | 0.2.0 | 2026-05-01 | Number formats (percentage, currency, date, time), styleIndex mapping |
 | 0.3.0 | 2026-05-07 | WPS/Excel 100% compatibility, BIFF12 format fixes, streaming API complete |
 | 0.4.0 | 2026-11-09 | Row/column limits, compression level, read/write performance, WPS fixes |
-| 0.5.0 | TBD | Formula, rich text, advanced styles, charts, pivot tables |
+| 0.5.0 | 2026-12-01 | Default zlib-ng and level 6, ZIP safety limits, direct UTF-16 decode, 1900 date fix |

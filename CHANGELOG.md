@@ -11,6 +11,44 @@
 
 - 暂无
 
+## [0.5.0] - 2026-12-01
+
+### 新增
+
+- **默认启用 `zlib-ng` 压缩后端**：`default = ["zlib-ng"]`，通过 C 版 zlib-ng 提升压缩吞吐；
+  需要纯 Rust 依赖树时用 `default-features = false` 切回 `miniz_oxide`
+- 读取端 ZIP 条目安全上限：
+  - 新增公开常量 `DEFAULT_MAX_ENTRY_BYTES`（1 GiB）与
+    `XlsbContainerReader::open_with_limit` / `read_entry_with_limit`
+  - 声明长度与实际解压字节数双重校验，并通过 `take` 防御 zip bomb 与伪造长度
+
+### 变更
+
+- **默认压缩级别由 1 调整为 6**（体积与速度均衡）；仍可经
+  `XlsbWriterBuilder::compression_level` / `XlsbWriter::set_compression_level` 覆盖
+- `[profile.release]` 启用 `lto = "thin"` 与 `codegen-units = 1`
+- 文档：明确**单线程模型**（库内无锁、无内部线程池，性能数据均为单线程口径），
+  并补充数据导出与模板导出两类聚焦场景
+
+### 修复
+
+- **安全（审查报告 P0-1~P0-4）**：
+  - P0-1：ZIP 条目读取增加声明/实际双重上限与 `take` 防御，防止 zip bomb
+  - P0-2：`sheet_parser` 记录长度统一使用 `checked_sub`，畸形 size 返回 `InvalidFormat`
+  - P0-3：`BrtCellSt` 复用 `read_utf16_le_string`，先校验 `char_count` 再分配
+  - P0-4：0 行/0 列填充改为无操作，`start + count - 1` 一律使用饱和运算
+  - 补充恶意 ZIP、`size = 0/1`、`char_count = 0xFFFFFFFF`、0 行填充等回归测试
+- **日期**：Excel 序列号在 1900-01-01 至 1900-02-28 区间减 1，与 Excel 的 1900 闰年
+  （不存在的 1900-02-29）约定对齐；`SheetWriter` 与 `TemplateFiller` 同步修正
+
+### 性能
+
+- 读取字符串改为 UTF-16 **直接解码**：ASCII 单字节快路径、代理对校验、单次 `String`
+  分配替代 `Vec<u16>` 中转，并拒绝孤立代理项
+- 分页读复用字节偏移游标，顺序分页不再重复扫描已读记录；结果与行缓冲按容量预分配
+- 流式读复用行缓冲，减少每行分配
+- release 启用 thin LTO 与 `codegen-units = 1`，提升跨 crate 内联效果
+
 ## [0.4.0] - 2026-11-09
 
 ### 新增
@@ -334,7 +372,7 @@ CellData::time(1714560000)                  // 10:40:00
 
 ## 未来计划
 
-### [0.5.0] - 计划中
+### [0.6.0] - 计划中
 
 - 公式单元格支持
 - 富文本单元格支持
@@ -352,7 +390,7 @@ CellData::time(1714560000)                  // 10:40:00
 | 0.2.0 | 2026-05-01 | 数字格式（百分比、货币、日期、时间），styleIndex 映射 |
 | 0.3.0 | 2026-05-07 | WPS/Excel 100% 兼容，BIFF12 格式修正，流式 API 完成 |
 | 0.4.0 | 2026-11-09 | 行列上限策略、压缩级别、读写性能优化、WPS 兼容修复 |
-| 0.5.0 | 待定 | 公式、富文本、高级样式、图表、数据透视表 |
+| 0.5.0 | 2026-12-01 | 默认 zlib-ng 与级别 6、ZIP 安全上限、UTF-16 直接解码、1900 日期修正 |
 
 ## 相关文档
 
